@@ -1,5 +1,5 @@
 # vector-indexing-pipeline
-Vector index ingestion pipeline for RAG
+Vector index ingestion pipeline for RAG. Originally built on Azure AI Search and Blob Stroage; adapted to run locally on ChromaDB.
 
 ## Indexer
 The indexer processes .pdf, .docx, .csv and .xlsx files. It does not process images or text inside images.
