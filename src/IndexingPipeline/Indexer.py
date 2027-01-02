@@ -2,10 +2,11 @@ from sentence_transformers import SentenceTransformer
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from langchain_community.document_loaders.blob_loaders import Blob
 from langchain_community.document_loaders.parsers import PyMuPDFParser
+from chromadb.api.types import PyEmbeddings
 import pandas as pd
 import io
 import docx
-from typing import Literal
+from docx.table import Table
 
 class Indexer:
     def __init__(
@@ -14,8 +15,9 @@ class Indexer:
         tokens_per_chunk: int = 500,
         chunk_overlap_tokens: int = 50,
         rows_per_batch: int = 1000,
+        device: str | None = None
     ):
-        self.model = SentenceTransformer(model_name)
+        self.model = SentenceTransformer(model_name, device=device)
         self._tokenizer = self.model.tokenizer
         
         # the model's special tokens count toward its limit
@@ -30,7 +32,7 @@ class Indexer:
             length_function=lambda text: len(self._tokenizer.encode(text, add_special_tokens=False)),
         )
 
-    def embed_file(self, data: bytes, file_type: Literal[".pdf", ".docx", ".csv", ".xlxs"]) -> tuple[list[list[float]], list[str]]:
+    def embed_file(self, data: bytes, file_type: str) -> tuple[PyEmbeddings, list[str]]:
         # Index the file depending on its format
         if file_type == '.pdf':
             return self._embed_pdf(data)
@@ -43,7 +45,7 @@ class Indexer:
         else:
             raise Exception("This file type is not supported.")
 
-    def _embed_pdf(self, data: bytes) -> tuple[list[list[float]], list[str]]:
+    def _embed_pdf(self, data: bytes) -> tuple[PyEmbeddings, list[str]]:
         # Load the PDF
         pdf = PyMuPDFParser().parse(Blob.from_data(data))
 
@@ -55,11 +57,11 @@ class Indexer:
         embeddings = self.model.encode(chunks, normalize_embeddings=True)
         return embeddings.tolist(), chunks
 
-    def _embed_docx(self, data: bytes) -> tuple[list[list[float]], list[str]]:
+    def _embed_docx(self, data: bytes) -> tuple[PyEmbeddings, list[str]]:
         # Load the file
         blocks = []
         for block in docx.Document(io.BytesIO(data)).iter_inner_content():
-            if isinstance(block, docx.table.Table):
+            if isinstance(block, Table):
                 blocks += [
                     " | ".join(cell.text for cell in row.cells)
                     for row in block.rows
@@ -74,7 +76,7 @@ class Indexer:
         embeddings = self.model.encode(chunks, normalize_embeddings=True)
         return embeddings.tolist(), chunks
 
-    def _embed_csv(self, data: bytes) -> tuple[list[list[float]], list[str]]:
+    def _embed_csv(self, data: bytes) -> tuple[PyEmbeddings, list[str]]:
         embeddings, documents = [], []
         for batch in pd.read_csv(io.BytesIO(data), dtype=str, chunksize=self.rows_per_batch):
             batch_embeddings, batch_documents = self._embed_df(batch)
@@ -83,7 +85,7 @@ class Indexer:
 
         return embeddings, documents
 
-    def _embed_excel(self, data: bytes) -> tuple[list[list[float]], list[str]]:
+    def _embed_excel(self, data: bytes) -> tuple[PyEmbeddings, list[str]]:
         embeddings, documents = [], []
         
         skip_rows = 0
@@ -102,7 +104,7 @@ class Indexer:
         return embeddings, documents
     
     
-    def _embed_df(self, df) -> tuple[list[list[float]], list[str]]:
+    def _embed_df(self, df) -> tuple[PyEmbeddings, list[str]]:
         # Load the df
         df.dropna(inplace=True, how='all')
         column_names = list(df.columns)
@@ -119,3 +121,6 @@ class Indexer:
         # embed documents
         embeddings = self.model.encode(chunks, normalize_embeddings=True)
         return embeddings.tolist(), chunks
+
+    def embed_query(self, text: str) -> PyEmbeddings:
+        return self.model.encode([text], normalize_embeddings=True).tolist()
