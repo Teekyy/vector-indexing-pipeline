@@ -1,6 +1,14 @@
 from pathlib import Path
 import shutil
 from datetime import datetime, timezone
+from dataclasses import dataclass
+
+@dataclass(frozen=True)
+class FileInfo:
+    name: str
+    size: int
+    modified: datetime
+    extension: str
 
 class FileStore:
     def __init__(self, folder_path: str) -> None:
@@ -49,14 +57,16 @@ class FileStore:
             except Exception as e:
                 print(f"[{i}/{len(files)}] Error uploading {file.name}: {e}")
 
-    def get_info(self, file_name: str) -> dict:
-        info = self._resolve(file_name).stat()
+    def get_info(self, file_name: str) -> FileInfo:
+        file = self._resolve(file_name)
+        info = file.stat()
 
-        return {
-            "name": file_name,
-            "size": info.st_size,
-            "modified": datetime.fromtimestamp(info.st_mtime, tz=timezone.utc)
-        }
+        return FileInfo(
+            name=file_name,
+            size=info.st_size,
+            modified=datetime.fromtimestamp(info.st_mtime, tz=timezone.utc),
+            extension=file.suffix.lower()
+        )
 
     def empty(self) -> None:
         for file_name in self.list_files():
